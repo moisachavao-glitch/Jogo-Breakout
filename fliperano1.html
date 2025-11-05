@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Fliperama — 5 Jogos (Pinball, Shooter, Corrida, Beat'em up, Breakout)</title>
+<style>
+  :root{
+    --bg:#081028;
+    --panel:#0e1530;
+    --accent:#ffd86b;
+    --muted:rgba(255,255,255,0.08);
+    --ui:#dfefff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;color:var(--ui);background:linear-gradient(180deg,#031127 0%, #081028 60%);-webkit-font-smoothing:antialiased}
+  .app{
+    max-width:1200px;margin:20px auto;padding:18px;
+  }
+  header{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;
+  }
+  h1{font-size:20px;margin:0}
+  .menu{
+    display:flex;gap:8px;flex-wrap:wrap;
+  }
+  .menu button{
+    background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(0,0,0,0.06));
+    border:1px solid rgba(255,255,255,0.06);
+    color:var(--ui);padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700;
+  }
+  .menu button.active{ box-shadow:0 8px 26px rgba(0,0,0,0.6); outline:2px solid rgba(255,216,107,0.12) }
+
+  .panel{
+    display:grid;grid-template-columns:1fr 320px;gap:16px;
+  }
+  .stage{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.06));
+    border-radius:12px;padding:12px;min-height:560px; display:flex;flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 18px 60px rgba(0,0,0,0.5);
+  }
+  canvas{ background:#061127; border-radius:8px; display:block; width:100%; height:480px; max-height:72vh; }
+
+  .sidebar{
+    background:var(--panel);border-radius:12px;padding:12px;height:100%;
+    display:flex;flex-direction:column;gap:12px;
+  }
+  .controls{display:flex;flex-direction:column;gap:8px}
+  .controls button{padding:10px;border-radius:10px;border:none;background:var(--muted);color:var(--ui);cursor:pointer;font-weight:700}
+  .info{font-size:14px;line-height:1.4;color:rgba(255,255,255,0.88)}
+  .hud{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px;background:transparent}
+  .hud div{background:transparent;padding:6px 8px;border-radius:8px}
+  footer{margin-top:12px;color:rgba(255,255,255,0.6);font-size:13px;text-align:center}
+  .kbd{background:rgba(255,255,255,0.06);padding:6px 8px;border-radius:6px;font-weight:700}
+  @media (max-width:980px){
+    .panel{grid-template-columns:1fr; }
+    canvas{height:420px}
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Fliperama — 5 jogos</h1>
+      <div class="menu" role="tablist" aria-label="Selecionar jogo">
+        <button data-game="pinball" class="active">1 • Pinball</button>
+        <button data-game="shooter">2 • Shooter</button>
+        <button data-game="racing">3 • Corrida</button>
+        <button data-game="beat">4 • Beat'em up</button>
+        <button data-game="breakout">5 • Breakout</button>
+      </div>
+    </header>
+
+    <div class="panel">
+      <section class="stage" aria-live="polite">
+        <div class="hud" style="width:100%;">
+          <div>Jogo: <span id="gameName">Pinball</span></div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div>Pontos: <strong id="score">0</strong></div>
+            <div>Vidas: <strong id="lives">-</strong></div>
+          </div>
+        </div>
+
+        <canvas id="canvas"></canvas>
+
+        <div style="margin-top:8px;display:flex;gap:8px;">
+          <button id="startBtn">Iniciar</button>
+          <button id="pauseBtn">Pausar</button>
+          <button id="resetBtn">Reset</button>
+          <button id="muteBtn">Som: On</button>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="info">
+          <strong>Controles (padrão):</strong>
+          <ul>
+            <li><span class="kbd">Setas / A D</span> — mover</li>
+            <li><span class="kbd">Espaço / Z</span> — ação / pular / atirar</li>
+            <li><span class="kbd">X / C</span> — ação secundária (quando suportado)</li>
+            <li><span class="kbd">P</span> — pausar</li>
+          </ul>
+        </div>
+
+        <div class="controls">
+          <button id="helpBtn">Mostrar Instruções</button>
+          <button id="bestBtn">Limpar recorde</button>
+        </div>
+
+        <div class="info" id="instructions" style="white-space:pre-wrap;">
+          <!-- dynamic instructions -->
+        </div>
+
+        <div style="margin-top:auto" class="info small">
+          <strong>Dica:</strong> Cada jogo é um protótipo — você pode editar o código para ajustar física, gráficos e adicionar fases.
+        </div>
+      </aside>
+    </div>
+
+    <footer>Feito com ❤️ — Protótipo fliperama (Pinball, Shooter, Corrida, Beat'em up, Breakout)</footer>
+  </div>
+
+<script>
+/*
+  Fliperama multi-jogos - single file
+  - Manager switches between simple prototypes:
+    pinball, shooter, racing, beat (beat'em up), breakout
+  - Each game implements init(), update(dt), draw(ctx), onStart(), onReset(), onKey...
+  - Simple WebAudio SFX optional (toggle with Mute)
+*/
+
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const menuButtons = document.querySelectorAll('.menu button');
+  const gameNameEl = document.getElementById('gameName');
+  const scoreEl = document.getElementById('score');
+  const livesEl = document.getElementById('lives');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const helpBtn = document.getElementById('helpBtn');
+  const bestBtn = document.getElementById('bestBtn');
+  const instructionsEl = document.getElementById('instructions');
+
+  let W = 1100, H = 600;
+  function fitCanvas(){
+    const rect = canvas.getBoundingClientRect();
+    W = Math.max(360, Math.floor(rect.width));
+    H = Math.max(240, Math.floor(window.innerHeight * 0.6));
+    canvas.width = W; canvas.height = H;
+  }
+  window.addEventListener('resize', () => { fitCanvas(); if(currentGame && currentGame.draw) currentGame.draw(ctx); });
+  fitCanvas();
+
+  // audio
+  let audioCtx = null;
+  let masterGain = null;
+  let muted = false;
+  function initAudio(){
+    if(audioCtx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    audioCtx = new AC();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.14;
+    masterGain.connect(audioCtx.destination);
+  }
+  function sfx(freq=440, time=0.08, type='sine', vol=0.08){
+    if(muted) return;
+    if(!audioCtx) initAudio();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g); g.connect(masterGain);
+    const now = audioCtx.currentTime;
+    g.gain.linearRampToValueAtTime(vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + time);
+    o.start(now); o.stop(now + time + 0.02);
+  }
+
+  // game manager
+  let currentGame = null;
+  let running = false;
+  let lastTime = 0;
+  let rafId = null;
+
+  const games = {};
+
+  function setActiveButton(name){
+    menuButtons.forEach(b => {
+      if(b.dataset.game === name) b.classList.add('active'); else b.classList.remove('active');
+    });
+  }
+
+  function switchGame(name){
+    if(currentGame && currentGame.onStop) currentGame.onStop();
+    currentGame = games[name];
+    setActiveButton(name);
+    gameNameEl.textContent = currentGame.title;
+    // reset HUD elements
+    scoreEl.textContent = 0;
+    livesEl.textContent = '-';
+    // load instructions
+    instructionsEl.textContent = currentGame.instructions;
+    // fit canvas & init
+    fitCanvas();
+    if(currentGame.init) currentGame.init({W,H});
+    if(currentGame.draw) currentGame.draw(ctx);
+    running = false;
+    startBtn.textContent = 'Iniciar';
+    pauseBtn.textContent = 'Pausar';
+  }
+
+  menuButtons.forEach(b => {
+    b.addEventListener('click', () => {
+      const g = b.dataset.game;
+      switchGame(g);
+    });
+  });
+
+  // start/pause/reset/mute/help
+  startBtn.addEventListener('click', () => {
+    if(!currentGame) return;
+    if(!running){
+      running = true;
+      if(currentGame.onStart) currentGame.onStart();
+      startBtn.textContent = 'Executando';
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    }
+  });
+  pauseBtn.addEventListener('click', () => {
+    if(!currentGame) return;
+    running = !running;
+    pauseBtn.textContent = running ? 'Pausar' : 'Retomar';
+    if(running){
+      lastTime = performance.now(); rafId = requestAnimationFrame(loop);
+    } else {
+      if(currentGame.onPause) currentGame.onPause();
+      cancelAnimationFrame(rafId);
+    }
+  });
+  resetBtn.addEventListener('click', () => {
+    if(currentGame && currentGame.onReset) currentGame.onReset();
+    running = false;
+    startBtn.textContent = 'Iniciar';
+    pauseBtn.textContent = 'Pausar';
+    if(currentGame.draw) currentGame.draw(ctx);
+  });
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? 'Som: Off' : 'Som: On';
+    if(masterGain) masterGain.gain.value = muted ? 0 : 0.14;
+  });
+  helpBtn.addEventListener('click', ()=> alert(currentGame.instructions));
+  bestBtn.addEventListener('click', ()=> {
+    localStorage.removeItem('fliperama_best_' + currentGame.id);
+    alert('Recorde apagado para o jogo atual.');
+  });
+
+  // keyboard input common
+  const input = {left:false,right:false,up:false,down:false,action:false,action2:false};
+  window.addEventListener('keydown', (e) => {
+    if(e.code === 'ArrowLeft' || e.key==='a' || e.key==='A') input.left = true;
+    if(e.code === 'ArrowRight' || e.key==='d' || e.key==='D') input.right = true;
+    if(e.code === 'ArrowUp' || e.key==='w' || e.key==='W') input.up = true;
+    if(e.code === 'ArrowDown' || e.key==='s' || e.key==='S') input.down = true;
+    if(e.code === 'Space' || e.key==='z' || e.key==='Z') input.action = true;
+    if(e.key==='x' || e.key==='X' || e.key==='c' || e.key==='C') input.action2 = true;
+    if(e.key==='p' || e.key==='P'){ pauseBtn.click(); }
+  });
+  window.addEventListener('keyup', (e) => {
+    if(e.code === 'ArrowLeft' || e.key==='a' || e.key==='A') input.left = false;
+    if(e.code === 'ArrowRight' || e.key==='d' || e.key==='D') input.right = false;
+    if(e.code === 'ArrowUp' || e.key==='w' || e.key==='W') input.up = false;
+    if(e.code === 'ArrowDown' || e.key==='s' || e.key==='S') input.down = false;
+    if(e.code === 'Space' || e.key==='z' || e.key==='Z') input.action = false;
+    if(e.key==='x' || e.key==='X' || e.key==='c' || e.key==='C') input.action2 = false;
+  });
+  canvas.addEventListener('mousedown', (e) => { input.action = true; setTimeout(()=> input.action=false, 120); });
+  canvas.addEventListener('touchstart', (e) => { input.action = true; setTimeout(()=> input.action=false, 120); }, {passive:true});
+
+  // loop
+  function loop(ts){
+    if(!running) return;
+    const dt = Math.min(40, ts - lastTime);
+    lastTime = ts;
+    if(currentGame && currentGame.update) currentGame.update(dt/1000, input);
+    if(currentGame && currentGame.draw) currentGame.draw(ctx);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // UTIL: clamp
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+  /* -----------------------------
+     GAME 1 — PINBALL (simplified)
+     - Flippers (Z / /) via action keys
+     - Ball physics, bumpers, walls
+     - Score on hitting bumpers
+  ------------------------------*/
+  games.pinball = (function(){
+    const id = 'pinball';
+    const title = 'Pinball';
+    const instructions = `Pinball — Controles:\n- A/D ou ←/→: mover flippers esquerda/direita\n- Espaço/Z: lançar bola / acionar flippers\nObjetivo: manter a bola em jogo e bater nos bumpers para marcar pontos.`;
+    let state = {};
+    function init({W,H}){
+      state.width = W; state.height = H;
+      reset();
+    }
+    function reset(){
+      state.score = 0;
+      state.ball = {x: state.width*0.5, y: 120, r: 8, vx: 0, vy: 0};
+      state.launched = false;
+      state.flippers = {
+        left: {x: state.width*0.5 - 80, y: state.height - 140, ang: -0.6, swing: 0},
+        right:{x: state.width*0.5 + 80, y: state.height - 140, ang: 0.6, swing: 0}
+      };
+      state.bumpers = [
+        {x: state.width*0.45, y: 220, r: 28, score:100},
+        {x: state.width*0.55, y: 260, r: 28, score:80}
+      ];
+      state.walls = {left:40,right:state.width-40,top:40,bottom: state.height-80};
+      state.best = parseInt(localStorage.getItem('fliperama_best_' + id) || '0',10);
+      state.lives = 3;
+      updateHUD();
+    }
+    function onStart(){ sfx(300,0.08,'sine'); }
+    function onReset(){ reset(); }
+    function update(dt,input){
+      // launch ball if not launched
+      if(input.action && !state.launched){
+        state.ball.vx = rand(-40,40); state.ball.vy = -420; state.launched = true;
+        sfx(720,0.06,'square');
+      }
+      // gravity
+      state.ball.vy += 800 * dt;
+      state.ball.x += state.ball.vx * dt;
+      state.ball.y += state.ball.vy * dt;
+
+      // collide walls
+      if(state.ball.x - state.ball.r < state.walls.left){ state.ball.x = state.walls.left + state.ball.r; state.ball.vx *= -0.86; sfx(220,0.03,'sine'); }
+      if(state.ball.x + state.ball.r > state.walls.right){ state.ball.x = state.walls.right - state.ball.r; state.ball.vx *= -0.86; sfx(220,0.03,'sine'); }
+      if(state.ball.y - state.ball.r < state.walls.top){ state.ball.y = state.walls.top + state.ball.r; state.ball.vy *= -0.88; sfx(220,0.03,'sine'); }
+
+      // bumpers
+      state.bumpers.forEach(b => {
+        const dx = state.ball.x - b.x, dy = state.ball.y - b.y;
+        const d2 = dx*dx + dy*dy;
+        const minr = b.r + state.ball.r;
+        if(d2 < minr*minr){
+          const d = Math.sqrt(d2) || 1;
+          const nx = dx/d, ny = dy/d;
+          // reflect velocity
+          const vdotn = state.ball.vx*nx + state.ball.vy*ny;
+          state.ball.vx = state.ball.vx - 2*vdotn*nx;
+          state.ball.vy = state.ball.vy - 2*vdotn*ny;
+          // push ball out
+          const overlap = minr - d;
+          state.ball.x += nx * overlap;
+          state.ball.y += ny * overlap;
+          state.score += b.score;
+          sfx(1200,0.06,'sine',0.12);
+        }
+      });
+
+      // flippers - simple pivot mechanics
+      const leftFlip = input.left || input.action;
+      const rightFlip = input.right || input.action2;
+      // left flipper
+      if(leftFlip) state.flippers.left.swing = clamp(state.flippers.left.swing + dt*8, 0, 1);
+      else state.flippers.left.swing = clamp(state.flippers.left.swing - dt*6, 0, 1);
+      if(rightFlip) state.flippers.right.swing = clamp(state.flippers.right.swing + dt*8, 0, 1);
+      else state.flippers.right.swing = clamp(state.flippers.right.swing - dt*6, 0, 1);
+
+      // simple flipper collision: treat flipper end as a moving line with small circle
+      const flipperEffect = (flip) => {
+        const f = flip;
+        const ang = f.ang + f.swing * (f===state.flippers.left ? 0.9 : -0.9);
+        const ex = f.x + Math.cos(ang)*60;
+        const ey = f.y + Math.sin(ang)*60;
+        const dx = state.ball.x - ex, dy = state.ball.y - ey;
+        const dist = Math.hypot(dx,dy);
+        if(dist < state.ball.r + 8){
+          // apply impulse
+          const nx = dx/dist, ny = dy/dist;
+          state.ball.vx += nx * 420;
+          state.ball.vy += ny * 420;
+          sfx(800,0.02,'square');
+        }
+      };
+      flipperEffect(state.flippers.left); flipperEffect(state.flippers.right);
+
+      // bottom: if ball falls below bottom, lose life
+      if(state.ball.y - state.ball.r > state.walls.bottom + 60){
+        state.lives -= 1;
+        sfx(120,0.2,'sawtooth');
+        if(state.lives <= 0){
+          // game over: store best & reset
+          if(state.score > state.best) { state.best = state.score; localStorage.setItem('fliperama_best_' + id, String(state.best)); }
+          reset();
+        } else {
+          // respawn ball
+          state.ball.x = state.width*0.5; state.ball.y = 120; state.ball.vx = 0; state.ball.vy = 0; state.launched = false;
+        }
+        updateHUD(state.score, state.lives);
+      }
+
+      updateHUD(state.score, state.lives);
+    }
+    function draw(ctx){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // playfield
+      ctx.fillStyle = '#071427';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      // walls
+      ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(40,40,canvas.width-80, canvas.height-120);
+
+      // bumpers
+      state.bumpers.forEach(b => {
+        ctx.beginPath(); ctx.fillStyle = '#fffae6'; ctx.globalAlpha = 0.12; ctx.arc(b.x, b.y, b.r+6,0,Math.PI*2); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.fillStyle = '#ffb86b'; ctx.arc(b.x, b.y, b.r,0,Math.PI*2); ctx.fill();
+      });
+
+      // flippers
+      ['left','right'].forEach(k => {
+        const f = state.flippers[k];
+        const ang = f.ang + f.swing * (k==='left' ? 0.9 : -0.9);
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#e6e6e6';
+        ctx.fillRect(0, -10, 60, 20);
+        ctx.restore();
+      });
+
+      // ball
+      ctx.beginPath(); ctx.fillStyle = '#fff'; ctx.arc(state.ball.x, state.ball.y, state.ball.r,0,Math.PI*2); ctx.fill();
+
+      // HUD small
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(10,canvas.height-110,180,90);
+      ctx.fillStyle = '#fff';
+      ctx.fillText('Pinball — Pontos: ' + state.score, 18, canvas.height-84);
+      ctx.fillText('Vidas: ' + state.lives, 18, canvas.height-66);
+
+    }
+    function updateHUD(score, lives){
+      document.getElementById('score').textContent = Math.floor(score||state.score);
+      document.getElementById('lives').textContent = lives===undefined? state.lives : lives;
+    }
+
+    function onStop(){ /* nothing */ }
+    return {id,title,instructions,init,reset,onStart,onReset,update,draw,onStop};
+  })();
+
+  /* -----------------------------
+     GAME 2 — SHOOTER (top-down shooter)
+     - Player at bottom, move and shoot
+     - Enemies spawn and move down
+  ------------------------------*/
+  games.shooter = (function(){
+    const id = 'shooter';
+    const title = 'Shooter';
+    const instructions = `Shooter — Controles:\n- ← / → : mover\n- Espaço / Z : atirar\nObjetivo: destruir inimigos; sobreviva o máximo.`;
+    let state = {};
+    function init({W,H}){ state.W=W; state.H=H; reset(); }
+    function reset(){
+      state.score = 0; state.lives = 3;
+      state.player = {x: state.W/2, y: state.H-80, w:34, h:24, cooldown:0};
+      state.bullets = [];
+      state.enemies = [];
+      state.spawnTimer = 0;
+      updateHUD();
+    }
+    function onStart(){ sfx(200,0.05,'sine'); }
+    function onReset(){ reset(); }
+    function update(dt,input){
+      // player move
+      const speed = 240;
+      if(input.left) state.player.x -= speed * dt;
+      if(input.right) state.player.x += speed * dt;
+      state.player.x = clamp(state.player.x, 24, state.W-24);
+
+      // shooting
+      state.player.cooldown -= dt;
+      if(input.action && state.player.cooldown <= 0){
+        state.bullets.push({x:state.player.x, y:state.player.y-20, vy:-520});
+        state.player.cooldown = 0.18;
+        sfx(1000,0.03,'square',0.08);
+      }
+      // update bullets
+      state.bullets.forEach(b => { b.y += b.vy*dt; });
+      state.bullets = state.bullets.filter(b => b.y > -20);
+
+      // spawn enemies
+      state.spawnTimer -= dt;
+      if(state.spawnTimer <= 0){
+        state.spawnTimer = Math.max(0.25, 1.2 - Math.min(0.9, state.score/60));
+        const ex = 40 + Math.random()*(state.W-80);
+        state.enemies.push({x:ex, y:-40, w:34, h:26, vx: Math.random()*80-40, hp:1});
+      }
+      // update enemies
+      state.enemies.forEach(e => { e.x += e.vx*dt; e.y += (80 + Math.min(260, state.score*0.7))*dt; });
+      // collision bullets x enemies
+      for(let i=state.enemies.length-1;i>=0;i--){
+        const e = state.enemies[i];
+        for(let j=state.bullets.length-1;j>=0;j--){
+          const b = state.bullets[j];
+          if(b.x > e.x - e.w/2 && b.x < e.x + e.w/2 && b.y > e.y - e.h/2 && b.y < e.y + e.h/2){
+            state.enemies.splice(i,1);
+            state.bullets.splice(j,1);
+            state.score += 10;
+            sfx(1200,0.03,'sine',0.08);
+            break;
+          }
+        }
+      }
+      // enemies reaching bottom hits player
+      for(let i=state.enemies.length-1;i>=0;i--){
+        const e = state.enemies[i];
+        if(e.y > state.H + 20){
+          state.enemies.splice(i,1);
+          state.lives -= 1;
+          sfx(160,0.18,'sawtooth');
+          if(state.lives <= 0){ if(state.score > (state.best||0)) { localStorage.setItem('fliperama_best_'+id, state.score); } reset(); }
+        }
+      }
+      updateHUD();
+    }
+    function draw(ctx){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // bg
+      ctx.fillStyle = '#001022'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      // player
+      ctx.fillStyle = '#ffd86b';
+      ctx.beginPath(); ctx.ellipse(state.player.x, state.player.y, state.player.w/2, state.player.h/2, 0,0,Math.PI*2); ctx.fill();
+      // bullets
+      ctx.fillStyle = '#fff';
+      state.bullets.forEach(b => { ctx.fillRect(b.x-2, b.y-8,4,12); });
+      // enemies
+      ctx.fillStyle = '#ff6b6b';
+      state.enemies.forEach(e => {
+        ctx.fillRect(e.x - e.w/2, e.y - e.h/2, e.w, e.h);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(e.x - e.w/4, e.y - 4, e.w/2, 6);
+        ctx.fillStyle = '#ff6b6b';
+      });
+      // HUD
+      ctx.fillStyle = '#fff'; ctx.fillText('Shooter — Score: ' + state.score + ' Lives: ' + state.lives, 12, 22);
+    }
+    function updateHUD(){ document.getElementById('score').textContent = Math.floor(state.score); document.getElementById('lives').textContent = state.lives; state.best = parseInt(localStorage.getItem('fliperama_best_' + id) || '0',10); }
+    return {id,title,instructions,init,reset,onStart,onReset,update,draw};
+  })();
+
+  /* -----------------------------
+     GAME 3 — RACING (endless dodger, top-down retro)
+     - 3 lanes, player moves left/right, avoid obstacles, collect boosts
+  ------------------------------*/
+  games.racing = (function(){
+    const id = 'racing';
+    const title = 'Corrida';
+    const instructions = `Corrida — Controles:\n- ← / → : trocar de pista\n- Espaço / Z : acelerar (curto boost)\nObjetivo: sobreviver o máximo desviando de obstáculos e coletando bônus.`;
+    let state = {};
+    function init({W,H}){ state.W=W; state.H=H; reset(); }
+    function reset(){
+      state.score = 0; state.lives = 3;
+      state.lanes = 3;
+      state.laneW = state.W / state.lanes;
+      state.playerLane = 1;
+      state.player = {x: state.W/2, y: state.H - 120, w: 46, h: 62};
+      state.obstacles = []; state.collects = [];
+      state.spawn = 0; state.speed = 260; state.boost = 0;
+      updateHUD();
+    }
+    function onStart(){ sfx(300,0.06,'sine'); }
+    function onReset(){ reset(); }
+    function update(dt,input){
+      // lane change
+      if(input.left) state.playerLane = Math.max(0, state.playerLane - 1);
+      if(input.right) state.playerLane = Math.min(state.lanes-1, state.playerLane + 1);
+      const laneCenter = state.laneW * (state.playerLane + 0.5);
+      state.player.x += (laneCenter - state.player.x) * 14 * dt;
+
+      // boost
+      if(input.action) { state.boost = 1.4; sfx(1000,0.05,'triangle'); }
+      state.boost = Math.max(1, state.boost - dt*0.7);
+      // spawn obstacles
+      state.spawn -= dt;
+      if(state.spawn <= 0){
+        state.spawn = Math.max(0.35, 1.2 - Math.min(0.85, state.score/80));
+        const lane = Math.floor(Math.random()*state.lanes);
+        state.obstacles.push({lane, y:-80, h:64, w:48});
+        if(Math.random() < 0.35) state.collects.push({lane: Math.floor(Math.random()*state.lanes), y:-140, r:10, val:15});
+      }
+      // move obstacles & collects
+      const move = state.speed * state.boost * dt;
+      state.obstacles.forEach(o => o.y += move);
+      state.collects.forEach(c => c.y += move);
+      // collisions
+      for(let i=state.obstacles.length-1;i>=0;i--){
+        const o = state.obstacles[i];
+        if(o.y > state.H + 80) state.obstacles.splice(i,1);
+        else if(o.lane === undefined){
+          // compute lane -> approximate by x, but we gave lane when created
+        }
+        if(o.lane === state.playerLane && Math.abs(o.y - state.player.y) < 60){
+          // hit
+          state.obstacles.splice(i,1); state.lives -=1; sfx(160,0.2,'sawtooth');
+          if(state.lives<=0){ localStorage.setItem('fliperama_best_' + id, state.score); reset(); return; }
+        }
+      }
+      for(let i=state.collects.length-1;i>=0;i--){
+        const c = state.collects[i];
+        if(c.y > state.H + 120) state.collects.splice(i,1);
+        else if(c.lane === state.playerLane && Math.abs(c.y - state.player.y) < 40){
+          state.collects.splice(i,1); state.score += c.val; sfx(1000,0.05,'sine',0.08);
+        }
+      }
+      state.score += Math.floor(move*0.02);
+      updateHUD();
+    }
+    function draw(ctx){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // road
+      ctx.fillStyle = '#16202a'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      // lanes
+      for(let i=1;i<state.lanes;i++){
+        const x = i * state.laneW;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x-4,0,8,canvas.height);
+      }
+      // obstacles
+      ctx.fillStyle = '#d14f3a';
+      state.obstacles.forEach(o => {
+        const x = state.laneW*(o.lane + 0.5);
+        ctx.fillRect(x - o.w/2, o.y - o.h/2, o.w, o.h);
+      });
+      // collects
+      ctx.fillStyle = '#ffd86b';
+      state.collects.forEach(c => {
+        const x = state.laneW*(c.lane + 0.5);
+        ctx.beginPath(); ctx.arc(x, c.y, c.r,0,Math.PI*2); ctx.fill();
+      });
+      // player
+      ctx.fillStyle = '#6b392b'; ctx.fillRect(state.player.x - state.player.w/2, state.player.y - state.player.h/2, state.player.w, state.player.h);
+      ctx.fillStyle = '#fff'; ctx.fillText('Corrida — Score: ' + state.score + ' Lives: ' + state.lives, 12, 22);
+    }
+    function updateHUD(){ document.getElementById('score').textContent = Math.floor(state.score); document.getElementById('lives').textContent = state.lives; }
+    return {id,title,instructions,init,reset,onStart,onReset,update,draw};
+  })();
+
+  /* -----------------------------
+     GAME 4 — BEAT'EM UP (very simple)
+     - Player moves left/right on platform, attack enemies
+  ------------------------------*/
+  games.beat = (function(){
+    const id = 'beat';
+    const title = "Beat'em up";
+    const instructions = `Beat'em up — Controles:\n- ← / → : mover\n- Espaço / Z : atacar\n- X / C : ataque especial\nObjetivo: derrotar inimigos antes que te empurrem para fora.`;
+    let state = {};
+    function init({W,H}){ state.W=W; state.H=H; reset(); }
+    function reset(){
+      state.score = 0; state.lives = 3;
+      state.player = {x: state.W*0.2, y: state.H - 160, w:36, h:56, facing:1, atkCD:0};
+      state.enemies = [];
+      state.spawn = 0;
+      updateHUD();
+    }
+    function onStart(){ sfx(220,0.05,'sine'); }
+    function onReset(){ reset(); }
+    function update(dt,input){
+      // movement
+      const sp = 200;
+      if(input.left) { state.player.x -= sp*dt; state.player.facing = -1; }
+      if(input.right){ state.player.x += sp*dt; state.player.facing = 1; }
+      state.player.x = clamp(state.player.x, 60, state.W-140);
+
+      // attack
+      state.player.atkCD -= dt;
+      if(input.action && state.player.atkCD <= 0){
+        // simple melee: check enemies within range
+        for(let i=state.enemies.length-1;i>=0;i--){
+          const e = state.enemies[i];
+          if(Math.abs(e.x - state.player.x) < 80){
+            state.enemies.splice(i,1);
+            state.score += 30;
+            sfx(1000,0.03,'square',0.1);
+            break;
+          }
+        }
+        state.player.atkCD = 0.35;
+      }
+
+      // spawn enemies
+      state.spawn -= dt;
+      if(state.spawn <= 0){
+        state.spawn = 0.9 + Math.random()*1.2;
+        const ex = state.W - 80;
+        state.enemies.push({x: ex, y: state.player.y, w:36, h:56, vx: -60 - Math.random()*80});
+      }
+      // update enemies movement
+      for(let i=state.enemies.length-1;i>=0;i--){
+        const e = state.enemies[i];
+        e.x += e.vx*dt;
+        if(Math.abs(e.x - state.player.x) < 40){
+          // enemy hits player
+          state.enemies.splice(i,1); state.lives -= 1; sfx(160,0.18,'sawtooth');
+          if(state.lives <= 0){ localStorage.setItem('fliperama_best_' + id, state.score); reset(); return; }
+        } else if(e.x < -80) state.enemies.splice(i,1);
+      }
+      state.score += Math.floor(dt*14);
+      updateHUD();
+    }
+    function draw(ctx){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // stage ground
+      ctx.fillStyle = '#0b1626'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#263b2f'; ctx.fillRect(0, state.H - 160, canvas.width, 160);
+      // player
+      ctx.fillStyle = '#ffd86b'; ctx.fillRect(state.player.x, state.player.y - state.player.h, state.player.w, state.player.h);
+      // enemies
+      ctx.fillStyle = '#ff6b6b';
+      state.enemies.forEach(e => ctx.fillRect(e.x, e.y - e.h, e.w, e.h));
+      ctx.fillStyle = '#fff'; ctx.fillText("Beat'em up — Score: " + state.score + ' Lives: ' + state.lives, 12, 22);
+    }
+    function updateHUD(){ document.getElementById('score').textContent = Math.floor(state.score); document.getElementById('lives').textContent = state.lives; }
+    return {id,title,instructions,init,reset,onStart,onReset,update,draw};
+  })();
+
+  /* -----------------------------
+     GAME 5 — BREAKOUT
+     - Paddle, ball, bricks
+  ------------------------------*/
+  games.breakout = (function(){
+    const id = 'breakout';
+    const title = 'Breakout';
+    const instructions = `Breakout — Controles:\n- ← / → : mover paddle\n- Espaço / Z : lançar bola\nObjetivo: quebrar todos os blocos sem perder a bola.`;
+    let state = {};
+    function init({W,H}){ state.W=W; state.H=H; reset(); }
+    function reset(){
+      state.score = 0; state.lives = 3;
+      state.paddle = {x: state.W/2 - 36, y: state.H - 64, w: 72, h: 12, speed: 520};
+      state.ball = {x: state.W/2, y: state.H - 88, r: 8, vx: 180, vy: -360, moving:false};
+      state.bricks = [];
+      const cols = 10, rows = 5;
+      const margin = 40;
+      const bw = (state.W - margin*2) / cols - 8;
+      for(let r=0;r<rows;r++){
+        for(let c=0;c<cols;c++){
+          state.bricks.push({x: margin + c*(bw+8), y: 60 + r*28, w: bw, h:20, hp: 1 + Math.floor(r/2)});
+        }
+      }
+      updateHUD();
+    }
+    function onStart(){ sfx(600,0.06,'sine'); }
+    function onReset(){ reset(); }
+    function update(dt,input){
+      // paddle
+      if(input.left) state.paddle.x -= state.paddle.speed * dt;
+      if(input.right) state.paddle.x += state.paddle.speed * dt;
+      state.paddle.x = clamp(state.paddle.x, 8, state.W - state.paddle.w - 8);
+      // launch ball
+      if(input.action && !state.ball.moving){
+        state.ball.moving = true; sfx(880,0.06,'square');
+      }
+      // ball movement
+      if(state.ball.moving){
+        state.ball.x += state.ball.vx * dt;
+        state.ball.y += state.ball.vy * dt;
+        // walls
+        if(state.ball.x - state.ball.r < 8){ state.ball.x = 8 + state.ball.r; state.ball.vx *= -1; sfx(220,0.03); }
+        if(state.ball.x + state.ball.r > state.W - 8){ state.ball.x = state.W - 8 - state.ball.r; state.ball.vx *= -1; sfx(220,0.03); }
+        if(state.ball.y - state.ball.r < 8){ state.ball.y = 8 + state.ball.r; state.ball.vy *= -1; sfx(220,0.03); }
+        // paddle collision
+        if(state.ball.y + state.ball.r > state.paddle.y && state.ball.y + state.ball.r < state.paddle.y + state.paddle.h + 8 &&
+           state.ball.x > state.paddle.x && state.ball.x < state.paddle.x + state.paddle.w){
+          state.ball.y = state.paddle.y - state.ball.r - 2; state.ball.vy *= -1;
+          // change vx according to hit position
+          const hit = (state.ball.x - (state.paddle.x + state.paddle.w/2)) / (state.paddle.w/2);
+          state.ball.vx += hit * 220;
+          sfx(880,0.02,'sine');
+        }
+        // bricks
+        for(let i=state.bricks.length-1;i>=0;i--){
+          const b = state.bricks[i];
+          if(state.ball.x > b.x && state.ball.x < b.x + b.w && state.ball.y - state.ball.r < b.y + b.h && state.ball.y + state.ball.r > b.y){
+            // reflect simple
+            state.ball.vy *= -1;
+            b.hp -= 1;
+            if(b.hp <= 0){ state.bricks.splice(i,1); state.score += 20; sfx(1200,0.04,'sine',0.08); }
+            break;
+          }
+        }
+        // bottom lose
+        if(state.ball.y - state.ball.r > state.H + 30){
+          state.lives -= 1; sfx(160,0.18,'sawtooth');
+          if(state.lives <= 0){ localStorage.setItem('fliperama_best_' + id, state.score); reset(); return; }
+          // reset ball
+          state.ball.moving = false; state.ball.x = state.paddle.x + state.paddle.w/2; state.ball.y = state.paddle.y - 20; state.ball.vx = 180; state.ball.vy = -360;
+        }
+      } else {
+        // keep ball on paddle
+        state.ball.x = state.paddle.x + state.paddle.w/2;
+        state.ball.y = state.paddle.y - 20;
+      }
+      updateHUD();
+    }
+    function draw(ctx){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      // bg
+      ctx.fillStyle = '#081028'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      // bricks
+      state.bricks.forEach(b => {
+        ctx.fillStyle = b.hp===2? '#ffb86b' : '#ff6b6b';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      });
+      // paddle
+      ctx.fillStyle = '#ffd86b'; ctx.fillRect(state.paddle.x, state.paddle.y, state.paddle.w, state.paddle.h);
+      // ball
+      ctx.beginPath(); ctx.fillStyle = '#fff'; ctx.arc(state.ball.x, state.ball.y, state.ball.r,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText('Breakout — Score: ' + state.score + ' Lives: ' + state.lives, 12, 22);
+    }
+    function updateHUD(){ document.getElementById('score').textContent = Math.floor(state.score); document.getElementById('lives').textContent = state.lives; }
+    return {id,title,instructions,init,reset,onStart,onReset,update,draw};
+  })();
+
+  // helper to random used in pinball
+  function rand(a,b){ return Math.random()*(b-a)+a; }
+
+  /* -----------------------------
+     Initialize first game
+  ------------------------------*/
+  // auto-select pinball on load
+  switchGame('pinball');
+
+  // expose some functions for debugging (optional)
+  window.__fliperama = {games, switchGame};
+
+})();
+</script>
+</body>
+</html>
